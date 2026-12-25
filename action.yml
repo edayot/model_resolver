@@ -25,7 +25,6 @@ runs:
           libgl1 \
           libglx-mesa0 \
           mesa-common-dev \
-          libglapi-mesa \
           libgbm1 \
           libgl1-mesa-dri \
           libsdl1.2-dev \

@@ -51,10 +51,11 @@ runs:
 
     - name: Execute Commands (Windows)
       if: runner.os == 'Windows'
+      # bash runs with -e, so any failing command fails the step (cmd only checks the last one)
       run: |
-        set LIBGL_ALWAYS_SOFTWARE=1
+        export LIBGL_ALWAYS_SOFTWARE=1
         ${{ inputs.commands }}
-      shell: cmd
+      shell: bash
 
     - name: Execute Commands (macOS)
       if: runner.os == 'macOS'

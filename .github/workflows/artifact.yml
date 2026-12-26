@@ -33,8 +33,6 @@ jobs:
         run: npm install
       - name: Run npm check
         run: npm run check
-      - name: Unit tests (no OpenGL needed)
-        run: uv run pytest tests --ignore=tests/test_example.py
       - name: Setup OpenGL and Run Tests
         uses: ./
         env:
@@ -42,7 +40,7 @@ jobs:
           GIT_HASH: ${{ github.sha }}
         with:
           commands: |
-            uv run beet
+            uv run pytest tests
       - name: Upload dist folder
         run: tar -czvf dist-ubuntu.tar.gz dist/
       # - name: Upload compressed dist folder
@@ -72,8 +70,6 @@ jobs:
           enable-cache: true
       - name: Sync Python dependencies
         run: uv sync --dev
-      - name: Unit tests (no OpenGL needed)
-        run: uv run pytest tests --ignore=tests/test_example.py
       - uses: ssciwr/setup-mesa-dist-win@v2
       - name: Setup OpenGL and Run Tests
         uses: ./
@@ -82,7 +78,7 @@ jobs:
           GIT_HASH: ${{ github.sha }}
         with:
           commands: |
-            uv run beet
+            uv run pytest tests
       - name: Upload dist folder
         run: Compress-Archive -Path dist\* -DestinationPath dist-windows.zip
       # - name: Upload compressed dist folder
@@ -112,8 +108,6 @@ jobs:
           enable-cache: true
       - name: Sync Python dependencies
         run: uv sync --dev
-      - name: Unit tests (no OpenGL needed)
-        run: uv run pytest tests --ignore=tests/test_example.py
       - name: Setup OpenGL and Run Tests
         uses: ./
         env:
@@ -121,7 +115,7 @@ jobs:
           GIT_HASH: ${{ github.sha }}
         with:
           commands: |
-            uv run beet
+            uv run pytest tests
       - name: Upload dist folder
         run: tar -czvf dist-macos.tar.gz dist/
       # - name: Upload compressed dist folder

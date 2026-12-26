@@ -907,10 +907,12 @@ class GenericModelRenderTask(Task):
         already lit and tinted, in the current matrix (pixels)."""
         glEnable(GL_TEXTURE_2D)
         glBindTexture(GL_TEXTURE_2D, tex_id)
-        # the mirrored projection makes this pipeline's front faces clockwise
-        orders = [[3, 2, 1, 0]] + ([[0, 1, 2, 3]] if back_face else [])
+        # Two triangles split along v0-v2, like the game's quad index buffer (0 1 2, 2 3 0):
+        # sloped fluid tops aren't planar, and GL_QUADS lets each driver pick the diagonal.
+        # The mirrored projection makes this pipeline's front faces clockwise.
+        orders = [[2, 1, 0, 0, 3, 2]] + ([[0, 1, 2, 2, 3, 0]] if back_face else [])
         for order in orders:
-            glBegin(GL_QUADS)
+            glBegin(GL_TRIANGLES)
             for i in order:
                 glColor3f(*color)
                 glTexCoord2f(*uvs[i])

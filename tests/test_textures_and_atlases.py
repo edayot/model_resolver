@@ -323,6 +323,31 @@ class TestRenderComparison:
         noisy = [(101, 99, 100, 255)] * 100
         assert compare_images(self.png(base), self.png(noisy)).ok
 
+    def test_rounding_noise_in_translucent_pixels_is_tolerated(self):
+        from render_compare import compare_images
+
+        # one level in the framebuffer is four once the alpha is divided out
+        base = [(100, 100, 100, 64)] * 100
+        noisy = [(104, 96, 100, 64)] * 100
+        assert compare_images(self.png(base), self.png(noisy)).ok
+
+    def test_an_edge_moved_by_one_pixel_is_tolerated(self):
+        from render_compare import compare_images
+
+        size = (200, 200)
+        base = [
+            (100, 100, 100, 255) if i % 200 < 150 else (0, 0, 0, 0)
+            for i in range(200 * 200)
+        ]
+        wider = [
+            (100, 100, 100, 255) if i % 200 < 151 else (0, 0, 0, 0)
+            for i in range(200 * 200)
+        ]
+        diff = compare_images(self.png(base, size), self.png(wider, size))
+        assert diff.ok
+        assert diff.silhouette == 0
+        assert diff.changed == pytest.approx(200 / (151 * 200))
+
     def test_a_real_change_is_not(self):
         from render_compare import compare_images
 
@@ -330,7 +355,19 @@ class TestRenderComparison:
         changed = [(100, 100, 100, 255)] * 90 + [(0, 0, 0, 0)] * 10
         diff = compare_images(self.png(base), self.png(changed))
         assert not diff.ok
-        assert diff.silhouette == pytest.approx(0.1)
+        assert diff.changed == pytest.approx(0.1)
+
+    def test_a_new_shape_changes_the_silhouette(self):
+        from render_compare import compare_images
+
+        base = [(100, 100, 100, 255)] * 50 + [(0, 0, 0, 0)] * 50
+        # a 3x3 square two rows below the drawn half
+        added = list(base)
+        for i in (72, 73, 74, 82, 83, 84, 92, 93, 94):
+            added[i] = (100, 100, 100, 255)
+        diff = compare_images(self.png(base), self.png(added))
+        assert not diff.ok
+        assert diff.silhouette == pytest.approx(9 / 59)
 
 
 class TestAtlasLayout:

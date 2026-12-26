@@ -3,6 +3,12 @@
 CI's Mesa renders differ from local GPU renders: in most images 7-20% of the drawn pixels
 are off by one level (rounding), and a few edge texels flip. A real change is far bigger
 (see X1 in plans/migration-plan.md for the measurements behind these thresholds).
+
+Colors are compared multiplied by their alpha, as the framebuffer holds them: Render divides
+the alpha out, which turns one level of rounding in a translucent pixel (stained glass, water)
+into 255 / alpha levels. And drivers break ties differently for edges that run through pixel
+centres (a hanging sign's side, a structure's long edge), so a silhouette that grows or shrinks
+by one pixel only counts as changed pixels, not as a silhouette change.
 """
 
 import gzip
@@ -19,7 +25,8 @@ LEVELS = 2
 MAX_CHANGED = 0.01
 """Share of the drawn pixels (opaque in either image) allowed to change."""
 MAX_SILHOUETTE = 0.001
-"""Share of the drawn pixels allowed to become transparent or opaque."""
+"""Share of the drawn pixels allowed to become transparent or opaque, past the edge of the
+other image's silhouette."""
 
 IMAGE_EXTENSIONS = (".png", ".webp")
 
@@ -42,16 +49,33 @@ def frames(data: bytes) -> list[np.ndarray]:
         ]
 
 
+def premultiplied(frame: np.ndarray) -> np.ndarray:
+    alpha = frame[..., 3:4]
+    return np.concatenate([frame[..., :3] * alpha / 255, alpha], axis=-1)
+
+
+def near(mask: np.ndarray) -> np.ndarray:
+    """The pixels of `mask` and their four neighbours."""
+    grown = mask.copy()
+    grown[1:] |= mask[:-1]
+    grown[:-1] |= mask[1:]
+    grown[:, 1:] |= mask[:, :-1]
+    grown[:, :-1] |= mask[:, 1:]
+    return grown
+
+
 def compare_images(expected: bytes, actual: bytes) -> ImageDiff:
     a, b = frames(expected), frames(actual)
     if len(a) != len(b) or any(x.shape != y.shape for x, y in zip(a, b)):
         return ImageDiff(1.0, 1.0)
     changed = silhouette = drawn = 0
     for x, y in zip(a, b):
-        visible = (x[..., 3] > 0) | (y[..., 3] > 0)
+        x_drawn, y_drawn = x[..., 3] > 0, y[..., 3] > 0
+        visible = x_drawn | y_drawn
         drawn += visible.sum()
-        changed += ((np.abs(x - y).max(axis=-1) > LEVELS) & visible).sum()
-        silhouette += ((x[..., 3] > 0) != (y[..., 3] > 0)).sum()
+        difference = np.abs(premultiplied(x) - premultiplied(y)).max(axis=-1)
+        changed += ((difference > LEVELS) & visible).sum()
+        silhouette += ((y_drawn & ~near(x_drawn)) | (x_drawn & ~near(y_drawn))).sum()
     drawn = max(1, int(drawn))
     return ImageDiff(changed / drawn, silhouette / drawn)
 

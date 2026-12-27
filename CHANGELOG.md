@@ -2,6 +2,66 @@
 
 
 
+## v2.0.0 (2026-12-27)
+
+### Breaking
+
+* feat!: v2 (#23)
+
+* start v2
+
+* a
+
+* on push
+
+* fix test
+
+* fix item model resolution
+
+* github.io
+
+* more perf
+
+* update tests
+
+* normalizing
+
+* chore: setup for macos + bugfix windows
+
+* enchantement glint
+
+* review fable
+
+* black
+
+* invisible window
+
+* don&#39;t upload artefacts
+
+* rerun action
+
+* chore: fix action
+
+* with tests
+
+* chore: update tests
+
+* fix: make render snapshots pass on CI&#39;s Mesa
+
+- draw fluid quads as two triangles split like the game (0 1 2, 2 3 0):
+  sloped water tops aren&#39;t planar and GL_QUADS lets each driver pick the
+  diagonal
+- compare render snapshots on premultiplied colors, so rounding in
+  translucent pixels isn&#39;t amplified by 255 / alpha
+- don&#39;t count a silhouette that grows or shrinks by one pixel (edges
+  through pixel centres) as a silhouette change, only as changed pixels
+- add the potions data pack snapshot, which was an empty directory
+
+* upload dist
+
+* fix ligntning problem on windows ([`0481415`](https://github.com/edayot/model_resolver/commit/048141503c1793cf0c6c73d61217117f9dc40d2e))
+
+
 ## v1.16.1 (2026-10-26)
 
 ### Fix

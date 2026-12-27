@@ -530,8 +530,9 @@ class TestBlockShading:
         assert shades[2:] == [0.5, 1.0, 0.8, 0.8, 0.6, 0.6]
 
     def test_without_override_the_rotated_face_takes_its_nearest_axis(self, gl):
+        # 45 degrees from both, the 26.3 client bakes these quads north and south
         shades = self.draw(gl, flame_model(), "terrain")
-        assert set(shades[:2]) <= {0.6, 0.8}
+        assert shades[:2] == [0.8, 0.8]
 
     def test_legacy_shade_false_is_unshaded(self, gl):
         assert self.draw(gl, flame_model(shade=False), "terrain")[:2] == [1.0, 1.0]

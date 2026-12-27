@@ -37,7 +37,7 @@ from model_resolver.item_model.tint_source import TintSource
 from typing import Any, ClassVar, Optional, Generator, Literal
 from PIL import Image
 from model_resolver.tasks.base import Task, RenderError
-from math import pi, cos, sin
+from math import pi, cos, sin, sqrt
 
 
 type TextureBindingsValue = tuple[tuple[tuple[int, TintSource | None], ...], str]
@@ -94,6 +94,107 @@ def _rotate(matrix: np.ndarray, axis: str, angle: float) -> np.ndarray:
 
 def nearest_direction(vector: np.ndarray) -> str:
     return max(FACE_NORMALS, key=lambda face: float(FACE_NORMALS[face] @ vector))
+
+
+# FaceInfo: the first three corners of each face, 0 taking the element's `from` and 1 its `to`
+FACE_CORNERS = {
+    "down": ((0, 0, 1), (0, 0, 0), (1, 0, 0)),
+    "up": ((0, 1, 0), (0, 1, 1), (1, 1, 1)),
+    "north": ((1, 1, 0), (1, 0, 0), (0, 0, 0)),
+    "south": ((0, 1, 1), (0, 0, 1), (1, 0, 1)),
+    "west": ((0, 1, 0), (0, 0, 0), (0, 0, 1)),
+    "east": ((1, 1, 1), (1, 0, 1), (1, 0, 0)),
+}
+
+
+def _joml_sin_cos(angle: np.float32) -> tuple[np.float32, np.float32]:
+    """org.joml.Math.sin and cosFromSin."""
+    s = np.float32(sin(angle))
+    c = np.float32(sqrt(np.float32(1) - s * s))
+    two_pi = np.float32(pi) * np.float32(2)
+    a = angle + np.float32(1.5707964)
+    b = a - np.float32(int(a / two_pi)) * two_pi
+    if b < 0:
+        b = two_pi + b
+    return s, -c if b >= np.float32(pi) else c
+
+
+def _baked_rotation_matrix(rotation: RotationModel) -> np.ndarray:
+    """CuboidRotation.computeTransform in float, like JOML's rotationZYX and scale."""
+    multi = rotation.to_multi_axis()
+    angles = (multi.x, multi.y, multi.z)
+    to_radians = np.float32(pi) / np.float32(180)
+    (sx, cx), (sy, cy), (sz, cz) = (
+        _joml_sin_cos(np.float32(angle) * to_radians) for angle in angles
+    )
+    nm20, nm21 = cz * sy, sz * sy
+    matrix = np.array(
+        [
+            [cz * cy, -sz * cx + nm20 * sx, -sz * -sx + nm20 * cx],
+            [sz * cy, cz * cx + nm21 * sx, cz * -sx + nm21 * cx],
+            [-sy, cy * sx, cy * cx],
+        ],
+        dtype=np.float32,
+    )
+    if multi.rescale and any(angles):
+        # scaleFactorForAxis: each axis is a column of the matrix
+        matrix = matrix * (np.float32(1) / np.abs(matrix).max(axis=0))
+    return matrix
+
+
+def _mul_position(matrix: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Vector3f.mulPositionGeneric: m00 * x + (m10 * y + (m20 * z + m30)), each step rounded."""
+    return np.array(
+        [
+            row[0] * v[0] + (row[1] * v[1] + (row[2] * v[2] + np.float32(0)))
+            for row in matrix
+        ],
+        dtype=np.float32,
+    )
+
+
+def baked_direction(
+    element: ElementModel, face: str, block_rotation: np.ndarray
+) -> str:
+    """FaceBakery.calculateFacing: the direction of a baked quad, which picks its shading.
+
+    A face turned by 45 degrees is as close to two directions, and only the rounding of its
+    corners decides: the game's float math is redone here, so the result doesn't depend on
+    the platform's sin and cos.
+    """
+    if element.rotation is None:
+        # the corners share the face's coordinate exactly, even after the block rotation
+        return nearest_direction(block_rotation @ FACE_NORMALS[face])
+    low, high = (
+        np.array(p, dtype=np.float32) / 16 for p in (element.from_, element.to)
+    )
+    corners = [np.where(np.array(pick) == 1, high, low) for pick in FACE_CORNERS[face]]
+    origin = np.array(element.rotation.origin, dtype=np.float32) / 16
+    matrix = _baked_rotation_matrix(element.rotation)
+    corners = [_mul_position(matrix, c - origin) + origin for c in corners]
+    # BlockModelRotation: an exact signed permutation around the block's middle
+    permutation = np.rint(block_rotation).astype(np.float32)
+    if not np.array_equal(permutation, np.identity(3)):
+        middle = np.float32(0.5)
+        corners = [_mul_position(permutation, c - middle) + middle for c in corners]
+    # GeometryUtils.normal
+    (x0, y0, z0), (x1, y1, z1), (x2, y2, z2) = corners
+    x = (y1 - y0) * (z2 - z0) - (z1 - z0) * (y2 - y0)
+    y = (z1 - z0) * (x2 - x0) - (x1 - x0) * (z2 - z0)
+    z = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0)
+    length_squared = x * x + (y * y + z * z)
+    if length_squared == 0:
+        # a face without area has no normal: BakedQuad falls back to up
+        return "up"
+    scalar = np.float32(1) / np.float32(sqrt(length_squared))
+    x, y, z = x * scalar, y * scalar, z * scalar
+    # findClosestDirection: the first of Direction.values() with the largest product
+    products = {"down": -y, "up": y, "north": -z, "south": z, "west": -x, "east": x}
+    best, closest = "up", np.float32(0)
+    for direction, product in products.items():
+        if product > closest:
+            best, closest = direction, product
+    return best
 
 
 def _axis_rotation(axis: str, degrees: float) -> np.ndarray:
@@ -659,16 +760,9 @@ class GenericModelRenderTask(Task):
         vertices = self.get_vertices(
             from_element_centered, to_element_centered, element.rotation
         )
-        linear = (
-            rotation_matrix(element.rotation) if element.rotation else np.identity(3)
-        )
-        for rotation in self.additional_rotations:
-            vertices = self.rotate_vertices(vertices, rotation)
-            linear = rotation_matrix(rotation) @ linear
-        # normals transform with the inverse transpose (rescale stretches the geometry)
-        normals = np.linalg.inv(linear).T
         block_rotation = np.identity(3)
         for rotation in self.additional_rotations:
+            vertices = self.rotate_vertices(vertices, rotation)
             block_rotation = rotation_matrix(rotation) @ block_rotation
 
         for face, data in element.faces.items():
@@ -689,7 +783,7 @@ class GenericModelRenderTask(Task):
                 tints,
                 textures_bindings[textvar],
                 self.face_brightness(
-                    element, nearest_direction(normals @ FACE_NORMALS[face])
+                    element, baked_direction(element, face, block_rotation)
                 ),
                 uv_lock_transform(block_rotation, face) if self.uv_lock else None,
             )

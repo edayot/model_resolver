@@ -11,6 +11,7 @@ import model_resolver.tasks.generic_render as generic_render
 from model_resolver.item_model.model import ItemModel
 from model_resolver.item_model.transformation import Transformation
 from model_resolver.minecraft_model import (
+    ElementModel,
     MinecraftModel,
     SingleAxisRotationModel,
     resolve_model,
@@ -117,6 +118,52 @@ def test_rescale_factor(angle):
     )
     assert math.hypot(x, z) == pytest.approx(expected)
     assert (ax, ay, az) == pytest.approx((0, 1, 0))
+
+
+# vanilla faces turned by 45 degrees, with the direction the 26.3 client bakes them with
+# (FaceBakery.calculateFacing run with JOML): both directions are as close, rounding decides
+BAKED_DIRECTIONS = [
+    # flowerbed_1 and flowerbed_2: the same rotation, not the same result
+    ("east", [4.25, 0, -2.6], [4.25, 2.99, -1.6], [0, 0, 0], "y", -45, False, "south"),
+    ("east", [10.65, 0, 4.75], [10.65, 1, 5.75], [0, 0, 1], "y", -45, False, "east"),
+    ("north", [7, 1, 7], [9, 11, 9], [8, 1, 8], "x", 45, False, "up"),  # lever_on
+    ("west", [8, -1, 0], [8, 1, 16], [8, 8, 8], "y", 45, True, "south"),  # stem_growth0
+    ("east", [8, -1, 0], [8, 1, 16], [8, 8, 8], "y", 45, True, "north"),
+]
+
+
+def baked_direction_of(face, from_, to, origin, axis, angle, rescale):
+    element = ElementModel.model_validate(
+        {
+            "from": from_,
+            "to": to,
+            "rotation": {
+                "origin": origin,
+                "axis": axis,
+                "angle": angle,
+                "rescale": rescale,
+            },
+            "faces": {face: {"texture": "#a"}},
+        }
+    )
+    return generic_render.baked_direction(element, face, np.identity(3))
+
+
+@pytest.mark.parametrize("case", BAKED_DIRECTIONS)
+def test_baked_direction_matches_vanilla(case):
+    *element, expected = case
+    assert baked_direction_of(*element) == expected
+
+
+@pytest.mark.parametrize("ulps", [-1, 1])
+def test_baked_direction_does_not_depend_on_libm(monkeypatch, ulps):
+    # platforms' sin can differ in the last bit, which picked the shading of these faces
+    towards = math.inf if ulps > 0 else -math.inf
+    monkeypatch.setattr(
+        generic_render, "sin", lambda x: math.nextafter(math.sin(x), towards)
+    )
+    for *element, expected in BAKED_DIRECTIONS:
+        assert baked_direction_of(*element) == expected
 
 
 def placed(gl, transformation, point):

@@ -1,8 +1,6 @@
 name: Tests
 on:
   push:
-    branches:
-      - master
 
 jobs:
   ubuntu-tests:
@@ -26,14 +24,23 @@ jobs:
           enable-cache: true
       - name: Sync Python dependencies
         run: uv sync --dev
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install npm dependencies
+        run: npm install
+      - name: Run npm check
+        run: npm run check
       - name: Setup OpenGL and Run Tests
-        uses: edayot/model_resolver@master
+        uses: ./
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GIT_HASH: ${{ github.sha }}
         with:
           commands: |
-            uv run beet
+            uv run pytest tests
       - name: Upload dist folder
         run: tar -czvf dist-ubuntu.tar.gz dist/
       - name: Upload compressed dist folder
@@ -65,13 +72,13 @@ jobs:
         run: uv sync --dev
       - uses: ssciwr/setup-mesa-dist-win@v2
       - name: Setup OpenGL and Run Tests
-        uses: edayot/model_resolver@master
+        uses: ./
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GIT_HASH: ${{ github.sha }}
         with:
           commands: |
-            uv run beet
+            uv run pytest tests
       - name: Upload dist folder
         run: Compress-Archive -Path dist\* -DestinationPath dist-windows.zip
       - name: Upload compressed dist folder
@@ -80,39 +87,39 @@ jobs:
           name: dist-windows
           path: dist-windows.zip
 
-  # macos-tests:
-  #   runs-on: macos-latest
-  #   steps:
-  #     - name: Checkout
-  #       uses: actions/checkout@v2
-  #       with:
-  #         fetch-depth: 0
-  #     - uses: actions/setup-java@v2
-  #       with:
-  #         distribution: 'temurin'
-  #         java-version: '25'
-  #     - name: Setup Python 3.14
-  #       uses: actions/setup-python@v2
-  #       with:
-  #         python-version: 3.14
-  #     - name: Install uv
-  #       uses: astral-sh/setup-uv@v7
-  #       with:
-  #         enable-cache: true
-  #     - name: Sync Python dependencies
-  #       run: uv sync --dev
-  #     - name: Setup OpenGL and Run Tests
-  #       uses: edayot/model_resolver@master
-  #       env:
-  #         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-  #         GIT_HASH: ${{ github.sha }}
-  #       with:
-  #         commands: |
-  #           uv run beet
-  #     - name: Upload dist folder
-  #       run: tar -czvf dist-macos.tar.gz dist/
-  #     - name: Upload compressed dist folder
-  #       uses: actions/upload-artifact@v4
-  #       with:
-  #         name: dist-macos
-  #         path: dist-macos.tar.gz
+  macos-tests:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v2
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v2
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+      - name: Setup Python 3.14
+        uses: actions/setup-python@v2
+        with:
+          python-version: 3.14
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+      - name: Sync Python dependencies
+        run: uv sync --dev
+      - name: Setup OpenGL and Run Tests
+        uses: ./
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GIT_HASH: ${{ github.sha }}
+        with:
+          commands: |
+            uv run pytest tests
+      - name: Upload dist folder
+        run: tar -czvf dist-macos.tar.gz dist/
+      - name: Upload compressed dist folder
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos
+          path: dist-macos.tar.gz

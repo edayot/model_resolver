@@ -1,8 +1,27 @@
 from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, Iterator, Mapping, Protocol, Optional, Sequence, Type, overload, cast
+from typing import (
+    TYPE_CHECKING,
+    Iterator,
+    Mapping,
+    Protocol,
+    Optional,
+    Sequence,
+    Type,
+    overload,
+    cast,
+)
 
-from beet import LATEST_MINECRAFT_VERSION, Blockstate, Context, DataPack, Namespace, NamespaceContainer, NamespaceFile, NamespaceProxy, Pack, ResourcePack
+from beet import (
+    LATEST_MINECRAFT_VERSION,
+    Context,
+    DataPack,
+    Namespace,
+    NamespaceContainer,
+    NamespaceFile,
+    NamespaceProxy,
+    Pack,
+    ResourcePack,
+)
 from beet.contrib.vanilla import Vanilla, Release
 
 from model_resolver.utils import ModelResolverOptions
@@ -11,7 +30,7 @@ from model_resolver.utils import ModelResolverOptions
 class PackGetterProtocol(Protocol):
     @property
     def assets(self) -> Optional[ResourcePack]: ...
-    
+
     @property
     def data(self) -> Optional[DataPack]: ...
 
@@ -23,59 +42,23 @@ class PackGetterLookup:
 
 
 @overload
-def get_by_namespace_proxy[T: NamespaceFile](context: NamespaceProxy[T], vanilla: NamespaceProxy[T], key: str) -> T: ...
+def get_by_lookup_order[
+    T: NamespaceFile
+](lookups: list[NamespaceProxy[T]], key: str) -> T: ...
 @overload
-def get_by_namespace_proxy[T: NamespaceFile](context: NamespaceContainer[T], vanilla: NamespaceContainer[T], key: str) -> T: ...
-
-def get_by_namespace_proxy[T: NamespaceFile](context: NamespaceProxy[T] | NamespaceContainer[T], vanilla: NamespaceProxy[T] | NamespaceContainer[T], key: str) -> T:
-    res = context.get(key)
-    if res is None:
-        res = vanilla.get(key)
-        if res is None:
-            raise KeyError(key)
-    return res
+def get_by_lookup_order[
+    T: NamespaceFile
+](lookups: list[NamespaceContainer[T]], key: str) -> T: ...
 
 
-
-def custom_merge[T: NamespaceFile](value: T, other: T):
-    if isinstance(value, Blockstate) and isinstance(other, Blockstate):
-        v1: dict | None = value.data.get("variants")
-        v2: dict | None = other.data.get("variants")
-        merged = {}
-        if v2: merged.update(v2)
-        if v1: merged.update(v1)
-        value.data["variants"] = merged
-
-        m1: list | None = value.data.get("multipart")
-        m2: list | None = other.data.get("multipart")
-        res = []
-        if m1: res.extend(m1)
-        if m2: res.extend(m2)
-        value.data["multipart"] = res
-        return True
-    
-
-    return value.merge(other)
-
-
-@overload
-def get_by_lookup_order[T: NamespaceFile](lookups: list[NamespaceProxy[T]], key: str) -> T: ...
-@overload
-def get_by_lookup_order[T: NamespaceFile](lookups: list[NamespaceContainer[T]], key: str) -> T: ...
-
-def get_by_lookup_order[T: NamespaceFile](lookups: list[NamespaceProxy[T]] | list[NamespaceContainer[T]], key: str) -> T:
-    candidates: list[T] = []
+def get_by_lookup_order[
+    T: NamespaceFile
+](lookups: list[NamespaceProxy[T]] | list[NamespaceContainer[T]], key: str) -> T:
     for lookup in lookups:
         res = lookup.get(key)
         if res is not None:
-            candidates.append(res)
-    if len(candidates) == 0:
-        raise KeyError(key)
-    candidates.reverse()
-    res = candidates[0]
-    for cand in candidates[1:]:
-        custom_merge(res, cand)
-    return res
+            return res
+    raise KeyError(key)
 
 
 def iter_lookup_keys(lookups: Sequence[Mapping[str, object]]) -> Iterator[str]:
@@ -96,17 +79,16 @@ def get_pack[T: Pack](pack: Type[T], thing: PackGetterProtocol) -> T:
     raise ValueError(f"Pack type {pack} is not valid")
 
 
-
 @dataclass
 class PackGetterNamespaceContainerProxy[T: NamespaceFile](Mapping[str, T]):
     lookups: list[NamespaceContainer[T]]
 
     def __getitem__(self, key: str):
         return get_by_lookup_order(self.lookups, key)
-    
+
     def __iter__(self) -> Iterator[str]:
         return iter_lookup_keys(self.lookups)
-    
+
     def __len__(self) -> int:
         return len({key for lookup in self.lookups for key in lookup})
 
@@ -117,12 +99,13 @@ class PackGetterNamespaceProxy[T: NamespaceFile](Mapping[str, T]):
 
     def __getitem__(self, key: str):
         return get_by_lookup_order(self.lookups, key)
-    
+
     def __iter__(self) -> Iterator[str]:
         return iter_lookup_keys(self.lookups)
 
     def __len__(self) -> int:
         return len({key for lookup in self.lookups for key in lookup})
+
 
 @dataclass
 class PackGetterNamespacePackProxy:
@@ -132,21 +115,30 @@ class PackGetterNamespacePackProxy:
         namespace_lookups = []
         for lookup in self.lookups:
             if not hasattr(lookup, name):
-                raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+                raise AttributeError(
+                    f"'{type(self).__name__}' object has no attribute '{name}'"
+                )
             lookup_proxy = getattr(lookup, name)
             if not isinstance(lookup_proxy, NamespaceContainer):
-                raise TypeError(f"Attribute {name} of {lookup} is not a NamespaceContainer")
+                raise TypeError(
+                    f"Attribute {name} of {lookup} is not a NamespaceContainer"
+                )
             namespace_lookups.append(lookup_proxy)
         return PackGetterNamespaceContainerProxy(namespace_lookups)
+
 
 @dataclass
 class PackGetterPackProxy[T: Pack](Mapping[str, Namespace]):
     """A merged view of packs, resolved in lookup order."""
+
     _pack: Type[T]
     _getter: PackGetter
 
     def _lookups(self) -> list[T]:
-        return [get_pack(self._pack, getattr(self._getter, lookup)) for lookup in self._getter.lookups]
+        return [
+            get_pack(self._pack, getattr(self._getter, lookup))
+            for lookup in self._getter.lookups
+        ]
 
     @overload
     def __getitem__(self, key: str): ...
@@ -154,7 +146,7 @@ class PackGetterPackProxy[T: Pack](Mapping[str, Namespace]):
     @overload
     def __getitem__(self, key: type[NamespaceFile]): ...
 
-    def __getitem__(self, key: type[NamespaceFile] | str): 
+    def __getitem__(self, key: type[NamespaceFile] | str):
         lookups = self._lookups()
         if isinstance(key, type):
             return PackGetterNamespaceProxy([lookup[key] for lookup in lookups])
@@ -167,13 +159,15 @@ class PackGetterPackProxy[T: Pack](Mapping[str, Namespace]):
         namespace_lookups = []
         for lookup in self._lookups():
             if not hasattr(lookup, name):
-                raise AttributeError(f"'{type(self).__name__}' object has no attribute '{name}'")
+                raise AttributeError(
+                    f"'{type(self).__name__}' object has no attribute '{name}'"
+                )
             lookup_proxy = getattr(lookup, name)
             if not isinstance(lookup_proxy, NamespaceProxy):
                 raise TypeError(f"Attribute {name} of {lookup} is not a NamespaceProxy")
             namespace_lookups.append(lookup_proxy)
         return PackGetterNamespaceProxy(namespace_lookups)
-    
+
     def __iter__(self):
         seen: set[str] = set()
         for lookup in self._lookups():
@@ -186,14 +180,16 @@ class PackGetterPackProxy[T: Pack](Mapping[str, Namespace]):
     def __len__(self) -> int:
         return len({key for lookup in self._lookups() for key in lookup})
 
+
 @dataclass
 class PackGetterPackProxyDescriptor[T: Pack]:
     _pack: Type[T]
+
     def __get__(self, instance, owner) -> PackGetterPackProxy[T]:
-        return PackGetterPackProxy(self._pack, instance) 
+        return PackGetterPackProxy(self._pack, instance)
 
 
-class PackGetter():
+class PackGetter:
     _ctx: Context
     _vanilla: Release
     _static_lookup: PackGetterLookup
@@ -204,15 +200,20 @@ class PackGetter():
         assets: ResourcePack
         data: DataPack
     else:
-        assets: PackGetterPackProxyDescriptor[ResourcePack] = PackGetterPackProxyDescriptor(ResourcePack)
-        data:   PackGetterPackProxyDescriptor[DataPack]     = PackGetterPackProxyDescriptor(DataPack)
+        assets: PackGetterPackProxyDescriptor[ResourcePack] = (
+            PackGetterPackProxyDescriptor(ResourcePack)
+        )
+        data: PackGetterPackProxyDescriptor[DataPack] = PackGetterPackProxyDescriptor(
+            DataPack
+        )
 
-    def __init__(self, 
-        ctx: Context, 
-        vanilla: Release, 
-        static_lookup: PackGetterLookup, 
-        opts: ModelResolverOptions, 
-        lookups: list[str]
+    def __init__(
+        self,
+        ctx: Context,
+        vanilla: Release,
+        static_lookup: PackGetterLookup,
+        opts: ModelResolverOptions,
+        lookups: list[str],
     ) -> None:
         self.lookups = lookups
         self._ctx = ctx
@@ -220,6 +221,27 @@ class PackGetter():
         self._static_lookup = static_lookup
         self.opts = opts
 
+    def get_stack[
+        T: NamespaceFile
+    ](self, file_type: Type[T], key: str, exclude: Sequence[str] = ()) -> list[T]:
+        """Every pack's copy of a file, highest priority first.
+
+        Most files are plain overrides (see `get_by_lookup_order`), but Minecraft resolves
+        blockstates state by state through this stack (`BlockStateModelLoader`).
+        """
+        pack = (
+            ResourcePack
+            if file_type in ResourcePack.namespace_type.field_map
+            else DataPack
+        )
+        stack: list[T] = []
+        for lookup in self.lookups:
+            if lookup in exclude:
+                continue
+            res = get_pack(pack, getattr(self, lookup))[file_type].get(key)
+            if res is not None:
+                stack.append(res)
+        return stack
 
     @classmethod
     def from_context(cls, ctx: Context, version: str | None = None):
@@ -229,7 +251,4 @@ class PackGetter():
         if minecraft_version == "latest":
             minecraft_version = LATEST_MINECRAFT_VERSION
         release = vanilla.releases[minecraft_version]
-        static_models = Path(__file__).parent / "static_models"
-        static_lookup = PackGetterLookup(assets=ResourcePack(path=static_models))        
-        return cls(ctx, release, static_lookup, opts, ["_ctx", "_static_lookup", "_vanilla", ])
-        
+        return cls(ctx, release, PackGetterLookup(), opts, ["_ctx", "_vanilla"])

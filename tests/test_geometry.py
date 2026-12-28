@@ -1,6 +1,7 @@
 """Model geometry: default UVs, rotation rescale, item model transformations, model loading."""
 
 import math
+from typing import Literal
 
 import numpy as np
 import pytest
@@ -662,7 +663,9 @@ def test_generated_model_is_extruded_from_7_5_to_8_5():
 
 class TestGuiLighting:
     # light.glsl with Lighting.Entry.ITEMS_3D / ITEMS_FLAT
-    def levels(self, gui_light, style="vanilla", **display):
+    def levels(
+        self, gui_light, style: Literal["vanilla", "studio"] = "vanilla", **display
+    ):
         from model_resolver.minecraft_model import DisplayOptionModel
         from model_resolver.tasks.generic_render import FACE_NORMALS, GuiLighting
 

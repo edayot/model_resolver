@@ -2,6 +2,23 @@
 
 
 
+## v2.1.0 (2026-12-28)
+
+### Feature
+
+* feat: ✨ Add a gui_lighting option with a studio light (#24)
+
+* feat: ✨ Add a gui_lighting option with a studio light
+
+* test: ✅ Type the lighting style in the test helper
+
+* babago
+
+---------
+
+Co-authored-by: edayot &lt;pro.e.dayot@gmail.com&gt; ([`3588eea`](https://github.com/edayot/model_resolver/commit/3588eeaed25f6d63ccc6f1281cd9bd277b69c804))
+
+
 ## v2.0.0 (2026-12-27)
 
 ### Breaking

@@ -264,14 +264,21 @@ LIGHTS: dict[str, tuple[np.ndarray, np.ndarray]] = {
 }
 """Lighting.Entry.ITEMS_3D (gui_light side) and ITEMS_FLAT (front), in GUI pose space."""
 
+STUDIO_LIGHT = np.array((0.0, 0.0, 1.0))
+"""Light of `gui_lighting: "studio"`, straight from the viewer, in GUI pose space."""
+
 
 @dataclass
 class GuiLighting:
     """The light of an item drawn in the GUI, computed per face like light.glsl."""
 
-    lights: tuple[np.ndarray, np.ndarray]
+    lights: tuple[np.ndarray, ...]
     normal_matrix: np.ndarray
     """From model space to the GUI pose space the lights are in."""
+    power: float = 0.6
+    ambient: float = 0.4
+    exact_normals: bool = False
+    """Light the faces of rotated elements by their own normal, not by the nearest axis."""
 
     @classmethod
     def create(
@@ -279,6 +286,7 @@ class GuiLighting:
         gui_light: str,
         display: "DisplayOptionModel",
         transformation: Optional[Transformation] = None,
+        style: Literal["vanilla", "studio"] = "vanilla",
     ) -> "GuiLighting":
         # GuiItemAtlas scales the slot by (1, -1, 1), then ItemTransform.apply rotates
         # (rotationXYZ) and scales, then the item model transformation applies
@@ -289,13 +297,16 @@ class GuiLighting:
         pose = pose @ np.diag(display.scale)
         if transformation is not None:
             pose = pose @ np.array(transformation.get_matrix()).reshape(4, 4).T[:3, :3]
-        return cls(LIGHTS.get(gui_light, LIGHTS["side"]), np.linalg.inv(pose).T)
+        normal_matrix = np.linalg.inv(pose).T
+        if style == "studio" and gui_light == "front":
+            return cls((STUDIO_LIGHT,), normal_matrix, 1.0, 0.2, exact_normals=True)
+        return cls(LIGHTS.get(gui_light, LIGHTS["side"]), normal_matrix)
 
     def brightness(self, normal: np.ndarray) -> float:
         n = self.normal_matrix @ normal
         n = n / np.linalg.norm(n)
-        light0, light1 = (max(0.0, float(light @ n)) for light in self.lights)
-        return min(1.0, (light0 + light1) * 0.6 + 0.4)
+        received = sum(max(0.0, float(light @ n)) for light in self.lights)
+        return min(1.0, received * self.power + self.ambient)
 
 
 GLINT_TEXTURE = "minecraft:misc/enchanted_glint_item"
@@ -715,7 +726,10 @@ class GenericModelRenderTask(Task):
             lights = LIGHTS.get(model.gui_light, LIGHTS["side"])
             self.light = GuiLighting(lights, np.linalg.inv(self.lighting_pose).T)
         else:
-            self.light = GuiLighting.create(model.gui_light, display, transformation)
+            style = self.getter.opts.gui_lighting
+            self.light = GuiLighting.create(
+                model.gui_light, display, transformation, style
+            )
         self.glint_texture = (
             self.load_glint() if glint is not None and has_foil(self.item) else None
         )
@@ -782,24 +796,28 @@ class GenericModelRenderTask(Task):
                 element.to,
                 tints,
                 textures_bindings[textvar],
-                self.face_brightness(
-                    element, baked_direction(element, face, block_rotation)
-                ),
+                self.face_brightness(element, face, block_rotation),
                 uv_lock_transform(block_rotation, face) if self.uv_lock else None,
             )
 
-    def face_brightness(self, element: ElementModel, direction: str) -> float:
-        """The shading of a face whose baked quad faces `direction`.
+    def face_brightness(
+        self, element: ElementModel, face: str, block_rotation: np.ndarray
+    ) -> float:
+        """The shading of a face.
 
-        Like FaceBakery.calculateFacing, the direction is the axis nearest to the face's
-        normal after the element and block rotations, and both lightings use that axis.
+        Like FaceBakery.calculateFacing, it is that of the axis nearest to the face's normal
+        after the element and block rotations, unless the light uses exact normals.
         """
+        direction = baked_direction(element, face, block_rotation)
         # BlockModelLighter.getDirectionalBrightness; `shade: false` before 26.3 is unlit
         override = element.shade_direction_override or (None if element.shade else "up")
         if self.lighting == "terrain":
             return CARDINAL_LIGHTING[override or direction]
         if self.shade_override and override:
             direction = override
+        elif self.light.exact_normals and element.rotation:
+            rotation = block_rotation @ rotation_matrix(element.rotation)
+            return self.light.brightness(np.linalg.inv(rotation).T @ FACE_NORMALS[face])
         return self.light.brightness(FACE_NORMALS[direction])
 
     def center_element(

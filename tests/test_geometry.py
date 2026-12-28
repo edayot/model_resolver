@@ -662,11 +662,13 @@ def test_generated_model_is_extruded_from_7_5_to_8_5():
 
 class TestGuiLighting:
     # light.glsl with Lighting.Entry.ITEMS_3D / ITEMS_FLAT
-    def levels(self, gui_light, **display):
+    def levels(self, gui_light, style="vanilla", **display):
         from model_resolver.minecraft_model import DisplayOptionModel
         from model_resolver.tasks.generic_render import FACE_NORMALS, GuiLighting
 
-        light = GuiLighting.create(gui_light, DisplayOptionModel(**display))
+        light = GuiLighting.create(
+            gui_light, DisplayOptionModel(**display), style=style
+        )
         return {
             face: round(light.brightness(n) * 255) for face, n in FACE_NORMALS.items()
         }
@@ -681,6 +683,31 @@ class TestGuiLighting:
 
     def test_head_on_face_with_side_light_is_not_full_bright(self):
         assert self.levels("side")["south"] == 131
+
+    def test_studio_light_follows_the_real_normal(self):
+        from model_resolver.minecraft_model import DisplayOptionModel
+        from model_resolver.tasks.generic_render import GuiLighting
+
+        rotation = {"origin": [8, 8, 8], "axis": "y", "angle": -30}
+        element = {"from": [0, 0, 0], "to": [16, 16, 16], "faces": {}}
+        levels = {}
+        for style in ("vanilla", "studio"):
+            task = make_task(make_getter(gui_lighting=style))
+            task.light = GuiLighting.create("front", DisplayOptionModel(), style=style)
+            levels[style] = [
+                task.face_brightness(
+                    ElementModel.model_validate({**element, "rotation": turn}),
+                    "east",
+                    np.identity(3),
+                )
+                for turn in (None, rotation)
+            ]
+        assert levels["vanilla"][0] == levels["vanilla"][1]
+        # seen edge-on only the 0.2 ambient is left, turned to the viewer it gains sin(30)
+        assert levels["studio"] == pytest.approx([0.2, 0.7])
+
+    def test_studio_light_leaves_side_lit_models_alone(self):
+        assert self.levels("side", style="studio") == self.levels("side")
 
     def test_light_follows_the_item_transformation(self):
         from model_resolver.minecraft_model import DisplayOptionModel

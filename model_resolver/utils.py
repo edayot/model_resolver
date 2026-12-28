@@ -125,6 +125,8 @@ class ModelResolverOptions(BaseModel):
     transparent_missingno: bool = True
     render_size: Optional[int] = None
     """Size of the renders that don't set one, DEFAULT_RENDER_SIZE when unset."""
+    gui_lighting: Literal["vanilla", "studio"] = "vanilla"
+    """Light `gui_light: front` models like the game's GUI, or straight from the viewer."""
 
     model_config = ConfigDict(extra="allow")
 
